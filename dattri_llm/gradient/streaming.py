@@ -1300,8 +1300,9 @@ class ReplayGradientSource(GradientSource):
     Args:
         model: The **unwrapped** model the trajectory was trained on, with
             the same trainable parameters.
-        args: :class:`AttributionArguments`; supplies the device and the
-            mixed-precision setting the trajectory ran under.
+        args: :class:`AttributionArguments`; supplies the device, the
+            mixed-precision setting and the ``gradient_accumulation_steps``
+            the trajectory ran under.
         snapshots: The snapshot store (or its directory).
         loss_fn: ``(model, batch) -> scalar``, the training loss the
             trajectory used; defaults to ``model(**batch).loss``.
@@ -1427,6 +1428,7 @@ class ReplayGradientSource(GradientSource):
             steps = tqdm(
                 self._steps, desc=self._desc or "replay", unit="step", leave=False
             )
+        accum_steps = max(1, int(self._args.gradient_accumulation_steps))
         with state.hm.collect():
             state.hm.reset_steps()
             for step in steps:
@@ -1437,6 +1439,9 @@ class ReplayGradientSource(GradientSource):
                 state.capture.record = None
                 with autocast_for(self._args):
                     loss = self._loss_fn(model, batch)
+                if accum_steps > 1:
+                    # As the trajectory's GradientStreamer scaled it.
+                    loss /= accum_steps
                 loss.backward()
                 record = state.capture.record
                 if record is None:
