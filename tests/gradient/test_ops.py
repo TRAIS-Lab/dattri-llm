@@ -515,6 +515,21 @@ class TestHalfPrecisionFitSums:
         assert torch.equal(acc.result(), want)
         assert torch.equal(fim_factors(a.half(), g.half(), "nn.Linear"), want)
 
+    def test_fisher_fp16_long_sequence_token_sum_does_not_overflow(self):
+        # 1024 tokens per sample: each per-sample gradient entry sums
+        # 1024 * 8 * 8 = 65536, above the fp16 maximum (65504), so the token
+        # sum inside materialize_factors must already run in fp32.
+        a = torch.full((2, 1024, 4), 8.0)
+        g = torch.full((2, 1024, 3), 8.0)
+        want = fim_factors(a, g, "nn.Linear")
+        acc = LayerFisherAccumulator()
+        acc.update(a.half(), g.half(), "nn.Linear")
+        assert acc.result().dtype == torch.float32
+        assert torch.equal(acc.result(), want)
+        got = fim_factors(a.half(), g.half(), "nn.Linear")
+        assert got.dtype == torch.float32
+        assert torch.equal(got, want)
+
 
 # ---------------------------------------------------------------------------
 # materialize -- token-collapse (default) vs per_token=True for norm layers
