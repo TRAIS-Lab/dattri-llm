@@ -334,6 +334,29 @@ class TestOptimizerStateCallback:
                 expected = _flat_linear(g[f"{layer}.weight"], g[f"{layer}.bias"])
                 assert torch.allclose(g_t, expected, atol=1e-5), (step, layer)
 
+    def test_mask_without_bias_reads_the_captured_coordinates(self):
+        """``include_bias=False``: the moments are read on the weight-only
+        coordinates the capture kept, so the consumed batch gradient they
+        encode equals the sum of the captured rows.
+        """
+        kw = {"style": "mask", "proj_dim": 6, "proj_seed": 3, "include_bias": False}
+        model, opt, cb, _, _, records = self._run(projection_kwargs={"__default__": kw})
+        snap = OptimizerSnapshot(model, opt)
+        d = cb.dynamics()[0]
+        beta1 = d["betas"][0]
+        for layer in ("fc1", "fc2"):
+            idx = ops.DattriProjector().mask_indices(
+                snap.width(layer, include_bias=False),
+                proj_dim=6,
+                proj_seed=3,
+                device=torch.device("cpu"),
+            )
+            assert torch.equal(cb.coordinates(layer), idx)
+            m_pre, _ = d["pre"][layer]
+            m_post, _ = d["post"][layer]
+            g_t = (m_post - beta1 * m_pre) / (1 - beta1)
+            assert torch.allclose(g_t, records[0].data[layer].sum(0), atol=1e-5)
+
     def test_subset_projection_reads_the_captured_coordinates(self):
         projection = {
             "__default__": {

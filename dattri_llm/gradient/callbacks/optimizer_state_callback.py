@@ -83,13 +83,22 @@ class OptimizerStateCallback(HookManagerCallback):
             self._snapshot = snapshot
         return self._snapshot
 
+    def _include_bias(self, layer_name: str) -> bool:
+        """Whether the layer's capture keeps its bias (its projection config's
+        ``include_bias``, as :class:`GradientPreconditioner` reads it).
+        """
+        if self._projection is None:
+            return True
+        kw = self._projection.get(layer_name, self._projection.get("__default__"))
+        return True if kw is None else bool(kw.get("include_bias", True))
+
     def coordinates(self, layer_name: str) -> torch.Tensor | None:
         """Coordinates read for *layer_name* (``None`` = all)."""
         if layer_name not in self._coords:
             self._coords[layer_name] = ops.mask_coordinates(
                 self._projection,
                 layer_name,
-                self.snapshot.width(layer_name),
+                self.snapshot.width(layer_name, self._include_bias(layer_name)),
                 self._projector,
             )
         return self._coords[layer_name]
@@ -101,9 +110,10 @@ class OptimizerStateCallback(HookManagerCallback):
             if self._layers is not None and name not in self._layers:
                 continue
             idx = self.coordinates(name)
-            m = snap.state(name, "exp_avg", idx)
-            v = snap.state(name, "exp_avg_sq", idx)
-            width = snap.width(name) if idx is None else idx.numel()
+            bias = self._include_bias(name)
+            m = snap.state(name, "exp_avg", idx, bias)
+            v = snap.state(name, "exp_avg_sq", idx, bias)
+            width = snap.width(name, bias) if idx is None else idx.numel()
             zeros = torch.zeros(width)
             # A copy: a dense read of a bias-free layer is a view of the
             # optimizer's own tensor, which the next update changes in place.
