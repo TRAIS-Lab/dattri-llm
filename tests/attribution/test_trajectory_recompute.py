@@ -117,6 +117,21 @@ class TestRecompute:
         got = _run_dvemb(tmp_path / "replay", recompute=True, **kw)
         _same_scores(ref, got)
 
+    def test_dvemb_recompute_matches_stored_under_accumulation(self, tmp_path):
+        """Replay scales each micro-batch loss by 1/N, as the trajectory did."""
+        _, task, train, test = TA._setup()
+        scores = {}
+        for recompute in (False, True):
+            args = dataclasses.replace(
+                TA._args(tmp_path / str(recompute)),
+                recompute_gradients=recompute,
+                gradient_accumulation_steps=2,
+            )
+            scores[recompute] = DVEmbAttributor(args, task=task).attribute(
+                train, test, hook_config=HOOKS, learning_rate=args.learning_rate
+            )
+        _same_scores(scores[False], scores[True])
+
     def test_replay_needs_the_task(self, tmp_path):
         _, task, train, test = TA._setup()
         args = dataclasses.replace(TA._args(tmp_path), recompute_gradients=True)
