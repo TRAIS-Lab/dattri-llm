@@ -296,6 +296,7 @@ class GradientStorageManager:  # noqa: PLR0904 - load-family pairs + residency A
     _INDEX_LOG_FILE = "index.jsonl"
     _INDEX_META_FILE = "index_meta.json"
     _INDEX_FORMAT = 2
+    _LEGACY_INDEX_FILE = "index.json"  # the pre-log (GradientFileManager) index
 
     def __init__(
         self,
@@ -1173,6 +1174,14 @@ class GradientStorageManager:  # noqa: PLR0904 - load-family pairs + residency A
 
     def _read_index_dir(self, directory: Path, merged: dict[str, list[dict]]) -> None:
         """Expand one directory's append-only log into *merged*, in write order."""
+        if (directory / self._LEGACY_INDEX_FILE).exists():
+            # Not read by this layout: fail rather than open it as empty.
+            raise ValueError(
+                f"{directory} has an {self._LEGACY_INDEX_FILE} from the older "
+                "GradientFileManager layout, which this reader does not read "
+                f"(it reads {self._INDEX_LOG_FILE}); re-collect the gradients "
+                "into a new directory.",
+            )
         log = directory / self._INDEX_LOG_FILE
         if not log.exists():
             return

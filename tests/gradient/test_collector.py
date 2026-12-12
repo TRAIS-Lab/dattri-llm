@@ -2173,6 +2173,18 @@ class TestDiskFormat:
             assert rec.gradient.data["L0"].dtype == torch.bfloat16
             assert torch.equal(rec.gradient.data["L0"], payload)
 
+    def test_legacy_index_json_is_rejected(self):
+        """A store indexed by the older ``index.json`` is refused, not read as
+        empty.
+        """
+        with tempfile.TemporaryDirectory() as d:
+            legacy = {"file": "batch_000000.pt", "idx": 0, "step": 0, "sample_idx": 0}
+            (Path(d) / "index.json").write_text(
+                json.dumps({"sample_id_key": None, "index": {"h": [legacy]}})
+            )
+            with pytest.raises(ValueError, match=r"index\.json"):
+                GradientStorageManager(d)
+
     def test_memmap_rejects_stale_format(self):
         """A mismatched layout version is rejected rather than misread."""
         with tempfile.TemporaryDirectory() as d:
