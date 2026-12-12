@@ -477,6 +477,45 @@ class TestStreamingAccumulators:
             acc.result()
 
 
+class TestHalfPrecisionFitSums:
+    """The fit-set covariance and Fisher sums are formed in fp32 whatever the
+    factors' dtype (the ops.dtypes policy): fp16 overflows, bf16 drifts.
+    """
+
+    @staticmethod
+    def _large():
+        # 1024 rows of exact values whose sums exceed the fp16 maximum (65504):
+        # A entries sum to 1024 * 64, Fisher entries to 1024 * 16**2.
+        return torch.full((1024, 1, 4), 8.0), torch.full((1024, 1, 3), 2.0)
+
+    def test_kfac_fp16_sums_do_not_overflow(self):
+        a, g = self._large()
+        want = kfac_factors(a, g, "nn.Linear")
+        acc = LayerKroneckerAccumulator()
+        acc.update(a.half(), g.half(), "nn.Linear")
+        for got in (acc.result(), kfac_factors(a.half(), g.half(), "nn.Linear")):
+            for x, y in zip(got, want, strict=True):
+                assert torch.equal(x, y)
+
+    def test_kfac_bf16_sums_match_fp32(self):
+        torch.manual_seed(0)
+        a, g = torch.randn(64, T, D_IN).bfloat16(), torch.randn(64, T, D_OUT).bfloat16()
+        want = kfac_factors(a.float(), g.float(), "nn.Linear")
+        acc = LayerKroneckerAccumulator()
+        acc.update(a, g, "nn.Linear")
+        for x, y in zip(acc.result(), want, strict=True):
+            assert torch.allclose(x, y, rtol=1e-5, atol=1e-6)
+
+    def test_fisher_fp16_sums_do_not_overflow(self):
+        a, g = self._large()
+        want = fim_factors(a, g, "nn.Linear")
+        acc = LayerFisherAccumulator()
+        acc.update(a.half(), g.half(), "nn.Linear")
+        assert acc.result().dtype == torch.float32
+        assert torch.equal(acc.result(), want)
+        assert torch.equal(fim_factors(a.half(), g.half(), "nn.Linear"), want)
+
+
 # ---------------------------------------------------------------------------
 # materialize -- token-collapse (default) vs per_token=True for norm layers
 # ---------------------------------------------------------------------------

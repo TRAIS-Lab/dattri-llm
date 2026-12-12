@@ -40,7 +40,9 @@ def _flatten_for_kfac(
         raise NotImplementedError("K-FAC is not defined for normalization layers")
     if is_embedding(layer_type):
         raise NotImplementedError("K-FAC is not defined for embedding layers")
-    a, g = dtypes.align(a, g)
+    # fp32 before the Gram products: a half-precision sum over the fit set
+    # overflows (fp16) or drifts (bf16); see the ops.dtypes policy.
+    a, g = dtypes.align(a, g, minimum=torch.float32)
     if a.ndim == 4:
         # Grouped convolution (N, L, G, K): one covariance per group, so the
         # flattened rows are (G, N*L, K) and the factors (G, K, K).
@@ -132,8 +134,9 @@ def fim_factors(
     passed to :func:`preprocess_factors` when provided.
     """
     grad = materialize_factors(a, g, layer_type, module_kwargs, include_bias)  # (B, d)
+    (grad,) = dtypes.align(grad, minimum=torch.float32)  # as for the K-FAC factors
     B = grad.shape[0]
-    return (grad.T @ grad).float() / B
+    return (grad.T @ grad) / B
 
 
 # ---------------------------------------------------------------------------
@@ -584,6 +587,9 @@ class LayerFisherAccumulator:
         per-sample weight gradient itself (e.g. with a non-default token
         reduction) and only needs the streaming outer-product accumulation.
         """
+        # fp32 whatever the operands' dtype: the sum runs over the whole fit
+        # set (see the ops.dtypes policy).
+        (grad,) = dtypes.align(grad, minimum=torch.float32)
         B = grad.shape[0]
         if self._F is None:
             self._F = torch.zeros(
